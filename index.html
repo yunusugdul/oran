@@ -1272,7 +1272,11 @@ html{scroll-behavior:smooth;scroll-padding-top:90px} body.app-body{margin:0;min-
 /* Final responsive and contrast adjustments */
 .app-main .search-field #liveSearch{padding-left:40px!important}.search-field i{left:14px;z-index:1}.metric-tile{border-top:2px solid #41566a!important}.metric-tile:has(#resMS1Prob){border-top-color:#34d399!important}.metric-tile:has(#resMSXProb){border-top-color:#fbbf24!important}.metric-tile:has(#resMS2Prob){border-top-color:#60a5fa!important}.metric-tile:has(#resOverProb){border-top-color:#c084fc!important}.metric-tile:has(#resBtsProb){border-top-color:#22d3ee!important}.metric-tile .info-tip{width:fit-content}.modal-overlay .modal-body{overscroll-behavior:contain}.top-actions button:focus-visible{outline-offset:2px}
 @media(min-width:1280px){#liveMatchesContainer,#autoAnalysisResults{grid-template-columns:repeat(3,minmax(0,1fr))}.metric-grid{grid-template-columns:repeat(6,minmax(0,1fr))}.metric-tile{padding:13px!important}.metric-tile h3{font-size:27px}.metric-tile .ci-badge{font-size:10px}}
-
+/* Daily groups in automatic CSV analysis: full-width headers, existing responsive card grid. */
+#autoAnalysisResults>.auto-day-bar{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border:1px solid #365b60;border-left:4px solid #58dbc6;background:#172c36;border-radius:10px;color:#e4eff4;font-size:15px;font-weight:750;line-height:1.5}
+#autoAnalysisResults>.auto-day-bar:not(:first-child){margin-top:12px!important}
+.auto-day-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}.auto-day-icon{color:#58dbc6}.auto-day-count{font-size:12px;color:#b3c7d3;white-space:nowrap;font-weight:600}.auto-day-relative{color:#8ce7d6;font-size:12px;font-weight:700}
+@media(max-width:560px){#autoAnalysisResults>.auto-day-bar{font-size:13px;padding:10px 11px;gap:8px}.auto-day-title{gap:7px}.auto-day-count,.auto-day-relative{font-size:11px}}
 </style>
 <style>
 /* Research workspace */
@@ -1381,8 +1385,8 @@ if(typeof window.Papa==='undefined')window.Papa={parse(file,options){(async()=>{
 </button>
 </div>
 <div>
-<label class="block text-xs font-semibold text-slate-300 mb-1">Sıralama:</label>
-<select aria-label="Sıralama" class="w-full bg-slate-800 border border-darkborder rounded-xl px-2 py-1.5 text-xs" id="autoSortMode">
+<label class="block text-xs font-semibold text-slate-300 mb-1">Gün içi sıralama:</label>
+<select aria-label="Gün içi sıralama" onchange="renderAutoAnalysisResults()" class="w-full bg-slate-800 border border-darkborder rounded-xl px-2 py-1.5 text-xs" id="autoSortMode">
 <option value="closest">En yakın oran eşleşmesi</option>
 <option value="mostMatches">En çok eşleşen maç</option>
 <option value="homeHigh">Ev kazanma frekansı (yüksek)</option>
@@ -1390,6 +1394,7 @@ if(typeof window.Papa==='undefined')window.Papa={parse(file,options){(async()=>{
 <option value="drawHigh">Beraberlik frekansı (yüksek)</option>
 <option value="overHigh">2.5 Üst frekansı (yüksek)</option>
 </select>
+<p class="text-[10px] text-slate-400 mt-1">Önce tarih, sonra seçilen kritere göre gün içi sıralama.</p>
 </div>
 <div class="flex items-end">
 <button class="w-full bg-gradient-to-r from-brand-600 to-emerald-500 text-white font-extrabold text-xs py-2 px-4 rounded-xl shadow-lg" onclick="runAutoAnalysis()" type="button"><i class="fa-solid fa-bolt mr-1"></i> Analizi Çalıştır</button>
@@ -1971,7 +1976,7 @@ async function runAutoAnalysis(){
   if(rows.length===0){alert('Önce Ayarlar → Veri setleri bölümünden CSV seç.');return;}
   if(liveMatchesAll.length===0){alert('Önce Canlı Maçlar sekmesinden maç yükle.');return;}
   const tol=parseFloat(document.getElementById('autoTolerance').value)/100;
-  const sortMode=document.getElementById('autoSortMode').value;
+  window._autoResults=[];
   const container=document.getElementById('autoAnalysisResults');
   container.innerHTML=`<div class="text-center text-slate-400 py-8 text-sm">Analiz ediliyor...</div>`;
   await new Promise(r=>setTimeout(r,50));
@@ -1995,14 +2000,55 @@ async function runAutoAnalysis(){
 
   if(results.length===0){container.innerHTML=`<div class="text-center text-slate-500 py-8 text-sm">Eşleşme yok. Toleransı artırmayı dene.</div>`;return;}
 
-  if(sortMode==='closest') results.sort((a,b)=>a.closestDiff-b.closestDiff);
-  else if(sortMode==='mostMatches') results.sort((a,b)=>b.matched.length-a.matched.length);
-  else if(sortMode==='homeHigh') results.sort((a,b)=>b.stats.probH-a.stats.probH);
-  else if(sortMode==='awayHigh') results.sort((a,b)=>b.stats.probA-a.stats.probA);
-  else if(sortMode==='drawHigh') results.sort((a,b)=>b.stats.probD-a.stats.probD);
-  else if(sortMode==='overHigh') results.sort((a,b)=>b.stats.probOver-a.stats.probOver);
+  window._autoResults=results;
+  renderAutoAnalysisResults();
+}
 
-  container.innerHTML=results.map((r,idx)=>{
+const autoDayFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Istanbul',year:'numeric',month:'2-digit',day:'2-digit'});
+function autoDayKey(value){
+  const d=new Date(value);
+  if(value==null||!Number.isFinite(d.getTime()))return '9999-99-99';
+  const parts=Object.fromEntries(autoDayFormatter.formatToParts(d).filter(p=>p.type!=='literal').map(p=>[p.type,p.value]));
+  return parts.year+'-'+parts.month+'-'+parts.day;
+}
+function autoDayHeading(key,now=new Date()){
+  if(key==='9999-99-99')return {label:'Tarihi bilinmeyen maçlar',relative:''};
+  const d=new Date(key+'T12:00:00Z'),today=autoDayKey(now);
+  const tomorrow=new Date(today+'T12:00:00Z');tomorrow.setUTCDate(tomorrow.getUTCDate()+1);
+  const label=new Intl.DateTimeFormat('tr-TR',{timeZone:'Europe/Istanbul',day:'numeric',month:'long',year:'numeric',weekday:'long'}).format(d);
+  return {label,relative:key===today?'Bugün':key===autoDayKey(tomorrow)?'Yarın':''};
+}
+function groupAutoResults(results,sortMode){
+  const comparators={
+    closest:(a,b)=>a.closestDiff-b.closestDiff,
+    mostMatches:(a,b)=>b.matched.length-a.matched.length,
+    homeHigh:(a,b)=>b.stats.probH-a.stats.probH,
+    awayHigh:(a,b)=>b.stats.probA-a.stats.probA,
+    drawHigh:(a,b)=>b.stats.probD-a.stats.probD,
+    overHigh:(a,b)=>b.stats.probOver-a.stats.probOver
+  };
+  const compare=comparators[sortMode]||comparators.closest,groups=new Map();
+  for(const r of results){
+    const key=autoDayKey(r.match.commence_time);
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(r);
+  }
+  return [...groups.entries()].sort(([a],[b])=>a.localeCompare(b)).map(([key,items])=>({
+    key,items:items.sort((a,b)=>compare(a,b)||(Date.parse(a.match.commence_time)-Date.parse(b.match.commence_time))||0)
+  }));
+}
+function renderAutoAnalysisResults(){
+  const results=window._autoResults;
+  if(!Array.isArray(results)||!results.length)return;
+  const container=document.getElementById('autoAnalysisResults');
+  const groups=groupAutoResults(results,document.getElementById('autoSortMode').value);
+  window._autoResults=groups.flatMap(g=>g.items);
+  const now=new Date();let idx=0;
+  container.innerHTML=groups.map(({key,items})=>{
+    const heading=autoDayHeading(key,now);
+    const bar=`<h2 class="auto-day-bar"><span class="auto-day-title"><i class="fa-regular fa-calendar auto-day-icon" aria-hidden="true"></i><span>${heading.label}</span>${heading.relative?`<span class="auto-day-relative">· ${heading.relative}</span>`:''}</span><span class="auto-day-count">${items.length} maç</span></h2>`;
+    return bar+items.map(r=>{
+    const cardIndex=idx++;
     const m=r.match;
     const stats=r.stats;
     const note=r.matched.length<10?'⚠️ Çok az veri':r.matched.length<30?'⚠️ Sınırlı':'✓';
@@ -2019,10 +2065,10 @@ async function runAutoAnalysis(){
         <div class="bg-slate-900 p-2 rounded-xl"><span class="text-[10px] text-blue-400 block">Dep</span><span class="font-black text-blue-400">%${(stats.probA*100).toFixed(1)}</span></div>
       </div>
       <div class="text-[10px] text-slate-500 mb-2">En yakın eşleşme farkı: ${(r.closestDiff*100).toFixed(1)}% · Ortalama oran: ${r.target.home.toFixed(2)} / ${r.target.draw.toFixed(2)} / ${r.target.away.toFixed(2)}</div>
-      <button class="w-full bg-slate-800 hover:bg-slate-700 text-xs py-2 rounded-xl border border-darkborder" onclick="loadIntoManual(${idx})"><i class="fa-solid fa-chart-line mr-1 text-brand-400"></i> Detaylı analizi Manuel sekmede aç</button>
+      <button class="w-full bg-slate-800 hover:bg-slate-700 text-xs py-2 rounded-xl border border-darkborder" onclick="loadIntoManual(${cardIndex})"><i class="fa-solid fa-chart-line mr-1 text-brand-400"></i> Detaylı analizi Manuel sekmede aç</button>
     </div>`;
+    }).join('');
   }).join('');
-  window._autoResults=results;
 }
 
 function loadIntoManual(idx){
